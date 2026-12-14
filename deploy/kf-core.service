@@ -1,0 +1,56 @@
+# KNOTFIELD systemd template.
+#
+# Before installing:
+#   1. Replace /opt/knotfield with the directory containing this checkout.
+#      Prefer /opt or /srv: this unit sets ProtectHome=true, so a
+#      checkout under /home will not start unless you also relax
+#      ProtectHome (for example ProtectHome=read-only plus a
+#      ReadWritePaths entry for data/).
+#   2. Create a dedicated, unprivileged user, for example:
+#        sudo useradd --system --home /opt/knotfield --shell /usr/sbin/nologin knotfield
+#        sudo install -d -o knotfield -g knotfield -m 0700 /opt/knotfield/data
+#   3. Adjust the role environment variables if you do not use the defaults.
+#   4. Make sure the checkout is readable by that user, then initialize
+#      participants and the admin credential AS THAT USER (not root, so
+#      ownership under data/ stays consistent). Start the unit first,
+#      then for example:
+#        sudo -u knotfield python3 /opt/knotfield/src/control/setup.py \
+#          --agents coordinator:mcp coder:mcp
+#      If you customized KF_COORDINATOR_ROLE / KF_RESTRICTED_ROLES in
+#      the unit, pass them explicitly: sudo resets the environment by
+#      default, so use
+#        sudo -u knotfield env KF_COORDINATOR_ROLE=<role> \
+#          KF_RESTRICTED_ROLES=<roles> python3 ... Its stdout contains bearer tokens in the connection snippets;
+#      treat it as secret and do not leave it in logs.
+#      (Install and start the unit before this step: copy this file to
+#      /etc/systemd/system/kf-core.service, then run
+#      `sudo systemctl daemon-reload && sudo systemctl enable --now kf-core`.)
+#
+# The hub binds to loopback by default and has no built-in TLS or request
+# rate limiting. Use an SSH tunnel or an authenticated TLS reverse proxy
+# before exposing it beyond a trusted private network.
+
+[Unit]
+Description=KNOTFIELD agent coordination hub
+After=network.target
+
+[Service]
+Type=simple
+User=knotfield
+Group=knotfield
+WorkingDirectory=/opt/knotfield
+Environment=KF_COORDINATOR_ROLE=coordinator
+Environment=KF_RESTRICTED_ROLES=restricted
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/knotfield/src/kf_core/server.py --host 127.0.0.1 --port 8790 --db /opt/knotfield/data/kf-core.sqlite3
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/knotfield/data
+
+[Install]
+WantedBy=multi-user.target
